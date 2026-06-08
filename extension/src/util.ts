@@ -23,6 +23,7 @@ import {
 	getBinPathWithPreferredGopathGorootWithExplanation,
 	getCurrentGoRoot,
 	getInferredGopath,
+	isWindowsBatchFile,
 	resolveHomeDir
 } from './utils/pathUtils';
 import { killProcessTree } from './utils/processUtils';
@@ -531,7 +532,9 @@ export function runTool(
 	}
 	cwd = fixDriveCasingInWindows(cwd);
 	return new Promise((resolve, reject) => {
-		p = cp.execFile(cmd, args, { env, cwd }, (err, stdout, stderr) => {
+		// On Windows, .bat/.cmd scripts cannot be executed directly; they need a shell.
+		const execOpts = isWindowsBatchFile(cmd) ? { env, cwd, shell: true } : { env, cwd };
+		p = cp.execFile(cmd, args, execOpts, (err, stdout, stderr) => {
 			try {
 				if (err && (<any>err).code === 'ENOENT') {
 					// Since the tool is run on save which can be frequent

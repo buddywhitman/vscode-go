@@ -25,13 +25,24 @@ export function getBinPathFromEnvVar(
 	envVarValue: string | null | undefined,
 	appendBinToPath: boolean
 ): string | null {
-	toolName = correctBinname(toolName);
+	const exeName = correctBinname(toolName); // adds .exe on Windows
 	if (envVarValue) {
+		const dir = appendBinToPath ? 'bin' : '';
 		const paths = envVarValue.split(path.delimiter);
 		for (const p of paths) {
-			const binpath = path.join(p, appendBinToPath ? 'bin' : '', toolName);
+			const binpath = path.join(p, dir, exeName);
 			if (executableFileExists(binpath)) {
 				return binpath;
+			}
+			// On Windows, also search for .bat and .cmd wrappers so that tools
+			// installed as batch-file wrappers are discovered via PATH.
+			if (process.platform === 'win32') {
+				for (const ext of ['.bat', '.cmd']) {
+					const altPath = path.join(p, dir, toolName + ext);
+					if (executableFileExists(altPath)) {
+						return altPath;
+					}
+				}
 			}
 		}
 	}
@@ -254,13 +265,26 @@ export function fixDriveCasingInWindows(pathToFix: string): string {
  * Returns the tool name (executable's basename) from the given path to the tool
  * @param toolPath
  */
+/**
+ * Returns true when the given path points to a Windows batch script (.bat or .cmd).
+ * On Windows, batch files cannot be executed directly by child_process.execFile /
+ * child_process.spawn without the shell option; callers must pass { shell: true } or
+ * invoke via cmd.exe /c when this returns true.
+ */
+export function isWindowsBatchFile(filePath: string): boolean {
+	return process.platform === 'win32' && /\.(bat|cmd)$/i.test(filePath);
+}
+
 export function getToolFromToolPath(toolPath: string): string | undefined {
 	if (!toolPath) {
 		return;
 	}
 	let tool = path.basename(toolPath);
-	if (process.platform === 'win32' && tool.endsWith('.exe')) {
-		tool = tool.substr(0, tool.length - 4);
+	if (process.platform === 'win32') {
+		const m = tool.match(/\.(exe|bat|cmd)$/i);
+		if (m) {
+			tool = tool.slice(0, tool.length - m[0].length);
+		}
 	}
 	return tool;
 }

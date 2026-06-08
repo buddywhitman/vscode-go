@@ -52,7 +52,7 @@ import {
 	getWorkspaceFolderPath,
 	removeDuplicateDiagnostics
 } from '../util';
-import { getToolFromToolPath } from '../utils/pathUtils';
+import { getToolFromToolPath, isWindowsBatchFile } from '../utils/pathUtils';
 import fetch from 'node-fetch';
 import { CompletionItemKind, FoldingContext } from 'vscode';
 import { ProvideFoldingRangeSignature } from 'vscode-languageclient/lib/common/foldingRange';
@@ -415,7 +415,12 @@ export async function buildLanguageClient(
 	const serverOption: Executable = {
 		command: cfg.path,
 		args: cfg.flags,
-		options: { env: cfg.env }
+		options: {
+			env: cfg.env,
+			// On Windows, .bat/.cmd files cannot be spawned directly; the shell
+			// must interpret them.  shell: true routes through cmd.exe /c.
+			...(isWindowsBatchFile(cfg.path) ? { shell: true } : {})
+		}
 	};
 
 	// cfg is captured by closures for later use during error report.
@@ -1307,8 +1312,10 @@ export const getLocalGoplsVersion = async (cfg?: LanguageServerConfig) => {
 	const cwd = getWorkspaceFolderPath();
 
 	const execFile = util.promisify(cp.execFile);
+	// On Windows, .bat/.cmd files require shell:true to be executable via execFile.
+	const execOpts = { env, cwd, ...(isWindowsBatchFile(cfg.path) ? { shell: true } : {}) };
 	try {
-		const { stdout } = await execFile(cfg.path, ['version', '-json'], { env, cwd });
+		const { stdout } = await execFile(cfg.path, ['version', '-json'], execOpts);
 
 		const v = <GoplsVersionOutput>JSON.parse(stdout);
 		if (v?.Main.Version) {
@@ -1322,7 +1329,7 @@ export const getLocalGoplsVersion = async (cfg?: LanguageServerConfig) => {
 	// fall back to the old way (pre v0.8.0)
 	let output = '';
 	try {
-		const { stdout } = await execFile(cfg.path, ['version'], { env, cwd });
+		const { stdout } = await execFile(cfg.path, ['version'], execOpts);
 		output = stdout;
 	} catch (e) {
 		// The "gopls version" command is not supported, or something else went wrong.
